@@ -17,6 +17,7 @@ systemctl reload ssh
 apt install docker.io docker-compose git curl bash openssl
 docker -v
 docker-compose -v
+ln -s $(which docker-compose) /usr/local/bin/dco
 mcedit /etc/docker/daemon.json
 ```
 {
@@ -31,7 +32,7 @@ mcedit /etc/docker/daemon.json
 ```
 
 cd /usr/local/bin
-curl -Lo https://github.com/robbertkl/docker-ipv6nat/releases/download/v0.4.4/docker-ipv6nat.amd64 docker-ipv6nat
+curl -Lo docker-ipv6nat https://github.com/robbertkl/docker-ipv6nat/releases/download/v0.4.4/docker-ipv6nat.amd64
 chmod 755 docker-ipv6nat
 mcedit /etc/systemd/system/docker-ipv6nat.service
 ```
@@ -102,8 +103,27 @@ maxretry = 5
 findtime = 1d
 bantime = 1d
 ```
+
+```
+[DEFAULT]
+backend = auto
+maxretry = 5
+findtime = 1h
+bantime = 1h
+banaction = ufw
+banaction_allports = ufw
+ignoreip = 127.0.0.1/8
+[sshd]
+enabled = true
+backend = systemd
+banaction = nftables-multiport
+banaction_allports = nftables-allports
+```
+
 systemctl enable fail2ban
 systemctl start fail2ban
+
+apt install nftables
 
 ln -s /usr/bin/docker-compose /usr/bin/dco
 
@@ -165,6 +185,8 @@ find *.7z -print0 | xargs -0 -n1 7z l | grep -i "\.pst"
 
 nft list ruleset
 nft list table inet f2b-table
+
+iptables -L -v -n
 
 
 # managing docker containers

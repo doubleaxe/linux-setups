@@ -8,5 +8,7 @@ networks:
       config:
         - subnet: 172.18.0.0/16
           gateway: 172.18.0.1
+          ip_range: 172.18.10.0/24
         - subnet: fd12:2222:1::/64
           gateway: fd12:2222:1::1
+          ip_range: fd12:2222:1::100/120
