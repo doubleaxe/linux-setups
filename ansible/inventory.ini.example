@@ -1,0 +1,7 @@
+# Copy this to inventory.ini and edit the host + SSH user.
+# We log in as root over SSH key (see gateway/setup.md), so ansible_user=root.
+[gateway]
+gateway.example.com ansible_user=root
+
+[gateway:vars]
+# ansible_ssh_private_key_file=~/.ssh/id_ed25519

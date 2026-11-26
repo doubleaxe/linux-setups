@@ -1,0 +1,26 @@
+---
+# First-time bootstrap only.
+#
+# The provider gives a root password and there is no key yet, so this play
+# connects with the password and installs the public key. It does NOT disable
+# password auth - that lives in the main playbook (site.yml) and should only
+# be run after you have verified key login in a second terminal.
+#
+# Usage (from ansible/):
+#   ansible-galaxy collection install -r requirements.yml
+#   ansible-playbook -i inventory.ini gateway/bootstrap.yml -k \
+#     -e ansible_ssh_common_args='-o StrictHostKeyChecking=accept-new'
+#
+# Then open a SECOND terminal and log in with the key before running site.yml.
+- name: Bootstrap root SSH key (password login)
+  hosts: gateway
+  become: true
+  vars_files:
+    - roles/gateway/defaults/main.yml
+  tasks:
+    - name: Ensure root SSH authorized keys are present
+      ansible.posix.authorized_key:
+        user: root
+        key: "{{ item }}"
+        state: present
+      loop: "{{ gateway_ssh_authorized_keys }}"

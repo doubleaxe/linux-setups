@@ -1,0 +1,6 @@
+---
+- name: Configure gateway server
+  hosts: gateway
+  become: true
+  roles:
+    - gateway

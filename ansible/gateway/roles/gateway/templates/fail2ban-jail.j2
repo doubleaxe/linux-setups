@@ -1,0 +1,13 @@
+[DEFAULT]
+backend = auto
+maxretry = 5
+findtime = 1h
+bantime = 1h
+banaction = ufw-multiport
+banaction_allports = ufw-multiport
+ignoreip = {{ gateway_fail2ban_ignoreip | join(' ') }}
+
+[sshd]
+enabled = true
+backend = systemd
+port = {{ gateway_ssh_port }}

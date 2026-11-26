@@ -1,0 +1,226 @@
+---
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Upgrade installed packages
+  ansible.builtin.apt:
+    upgrade: dist
+
+- name: Remove unused dependencies
+  ansible.builtin.apt:
+    autoremove: true
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name: "{{ gateway_base_packages }}"
+    state: present
+
+- name: Ensure sshd_config.d directory exists
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    mode: "0755"
+
+# A 00-* name sorts first, so it wins over 50-cloud-init.conf and over
+# settings later in sshd_config (first obtained value wins).
+- name: Write SSH hardening drop-in
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible - do not edit.
+      PermitRootLogin prohibit-password
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+  notify: Reload ssh
+
+- name: Validate sshd syntax
+  ansible.builtin.command:
+    cmd: /usr/sbin/sshd -t
+  changed_when: false
+
+- name: Read effective sshd config
+  ansible.builtin.command:
+    cmd: /usr/sbin/sshd -T
+  register: sshd_effective
+  changed_when: false
+
+- name: Assert password authentication is actually disabled
+  ansible.builtin.assert:
+    that:
+      - "'passwordauthentication no' in sshd_effective.stdout"
+      - "'kbdinteractiveauthentication no' in sshd_effective.stdout"
+      - "'permitrootlogin without-password' in sshd_effective.stdout"
+    fail_msg: >-
+      Effective sshd config still allows password login. Check for an
+      earlier-included /etc/ssh/sshd_config.d/*.conf file. NOT reloading.
+    success_msg: "sshd effective config is key-only."
+
+- name: Create apt keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Add Docker official GPG key
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/debian/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+
+- name: Add Docker apt repository (deb822)
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/docker.sources
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: https://download.docker.com/linux/debian
+      Suites: {{ ansible_facts['distribution_release'] }}
+      Components: stable
+      Architectures: {{ gateway_deb_architecture }}
+      Signed-By: /etc/apt/keyrings/docker.asc
+  register: gateway_docker_repo
+
+- name: Update apt cache after adding Docker repository
+  ansible.builtin.apt:
+    update_cache: true
+  when: gateway_docker_repo.changed
+
+- name: Install Docker packages
+  ansible.builtin.apt:
+    name: "{{ gateway_docker_packages }}"
+    state: present
+
+- name: Install dco helper
+  ansible.builtin.copy:
+    src: dco
+    dest: /usr/local/bin/dco
+    mode: "0755"
+
+- name: Ensure Docker config directory exists
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    mode: "0755"
+
+- name: Configure Docker daemon
+  ansible.builtin.copy:
+    src: daemon.json
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+  notify: Restart docker
+
+- name: Install docker-ipv6nat binary
+  ansible.builtin.get_url:
+    url: "{{ gateway_docker_ipv6nat_url }}"
+    dest: /usr/local/bin/docker-ipv6nat
+    mode: "0755"
+  notify: Restart docker-ipv6nat
+
+- name: Install docker-ipv6nat systemd unit
+  ansible.builtin.copy:
+    src: docker-ipv6nat.service
+    dest: /etc/systemd/system/docker-ipv6nat.service
+    mode: "0644"
+  notify: Restart docker-ipv6nat
+
+- name: Enable and start docker-ipv6nat
+  ansible.builtin.systemd:
+    name: docker-ipv6nat
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Install ufw
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+- name: Allow TCP ports through ufw
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: "{{ gateway_ufw_allowed_tcp_ports }}"
+
+- name: Enable ufw
+  community.general.ufw:
+    state: enabled
+
+- name: Assert the public interface was detected
+  ansible.builtin.assert:
+    that:
+      - gateway_public_interface | length > 0
+      - gateway_public_interface in ansible_facts['interfaces']
+    fail_msg: >-
+      Could not detect a usable public interface. Set
+      gateway_public_interface explicitly (e.g. in inventory.ini).
+
+- name: Put Docker behind ufw (IPv4 rules)
+  ansible.builtin.template:
+    src: after.rules.j2
+    dest: /etc/ufw/after.rules
+    mode: "0644"
+  notify: Reload ufw
+
+- name: Put Docker behind ufw (IPv6 rules)
+  ansible.builtin.template:
+    src: after6.rules.j2
+    dest: /etc/ufw/after6.rules
+    mode: "0644"
+  notify: Reload ufw
+
+- name: Install fail2ban
+  ansible.builtin.apt:
+    name: fail2ban
+    state: present
+
+- name: Install ufw-multiport fail2ban action
+  ansible.builtin.copy:
+    src: ufw-multiport.conf
+    dest: /etc/fail2ban/action.d/ufw-multiport.conf
+    mode: "0644"
+  notify: Restart fail2ban
+
+# Only the sshd jail is enabled.
+- name: Configure fail2ban
+  ansible.builtin.template:
+    src: fail2ban-jail.j2
+    dest: /etc/fail2ban/jail.d/defaults-debian.conf
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Enable and start fail2ban
+  ansible.builtin.systemd:
+    name: fail2ban
+    enabled: true
+    state: started
+
+- name: Install console-unmount profile script
+  ansible.builtin.copy:
+    src: console-unmount.sh
+    dest: /etc/profile.d/console-unmount.sh
+    mode: "0644"
+
+# Paths inside point at /root/docker, which is created by later steps.
+- name: Install nginx logrotate config
+  ansible.builtin.copy:
+    src: nginx.logrotate
+    dest: /etc/logrotate.d/nginx
+    mode: "0644"
+
+- name: Set root's selected editor
+  ansible.builtin.copy:
+    src: selected_editor
+    dest: /root/.selected_editor
+    mode: "0644"
+
+# Appends only if missing; does not overwrite the rest of .bashrc.
+- name: Add mc history alias to root's .bashrc
+  ansible.builtin.lineinfile:
+    path: /root/.bashrc
+    line: "alias mc='PROMPT_COMMAND=\"history -a; history -r\" mc; history -r'"
+    create: true
+    mode: "0644"

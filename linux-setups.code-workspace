@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../../ssh/private/mounts/debian.192.168.1.10/docker"
+		}
+	],
+	"settings": {}
+}

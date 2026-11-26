@@ -1,0 +1,50 @@
+---
+# Role-wide variables. Override per-host in inventory / group_vars.
+gateway_base_packages:
+  - mc
+  - ca-certificates
+  - curl
+
+# Debian/apt architecture name (dpkg --print-architecture). Ansible reports
+# uname-style names (x86_64), so map the common ones.
+gateway_deb_architecture: >-
+  {{ {'x86_64': 'amd64', 'aarch64': 'arm64', 'armv7l': 'armhf'
+      }.get(ansible_facts['architecture'], ansible_facts['architecture']) }}
+
+gateway_docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-compose-plugin
+
+gateway_docker_ipv6nat_version: v0.4.4
+# Release assets are named amd64/arm64/armv6/armv7 (not the Debian armhf).
+gateway_docker_ipv6nat_arch: >-
+  {{ {'amd64': 'amd64', 'arm64': 'arm64', 'armhf': 'armv7'
+      }.get(gateway_deb_architecture, 'amd64') }}
+gateway_docker_ipv6nat_url: >-
+  https://github.com/robbertkl/docker-ipv6nat/releases/download/{{ gateway_docker_ipv6nat_version }}/docker-ipv6nat.{{ gateway_docker_ipv6nat_arch }}
+
+# Public NIC, auto-detected from the default IPv4 route. Override in
+# inventory/group_vars if the server has multiple NICs and this is wrong.
+gateway_public_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
+
+# TCP ports allowed through ufw. Keep 22 first so enabling the firewall
+# cannot lock out the SSH session Ansible is using.
+gateway_ufw_allowed_tcp_ports:
+  - 22
+  - 80
+  - 443
+
+gateway_ssh_port: 22
+
+# Never ban these. Add your own admin IP/network here.
+gateway_fail2ban_ignoreip:
+  - 127.0.0.1/8
+  - "::1"
+  - 172.18.0.0/16
+  - fd12:2222:1::/64
+
+# Public keys allowed to log in as root (from gateway/setup.md).
+gateway_ssh_authorized_keys:
+  - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICIbGHTbzd7aPLUovpwMTQLF707t+YOAuTRzuM0MB42+ aousov-private-ed"
