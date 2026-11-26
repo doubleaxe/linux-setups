@@ -2,3 +2,4 @@ inventory.ini
 *.retry
 .DS_Store
 /mutagen*
+*.code-workspace
